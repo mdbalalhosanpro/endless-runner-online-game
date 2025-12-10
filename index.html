@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Infinite Runner PWA</title>
+    <meta name="description" content="A single-file HTML5 Endless Runner game.">
+    <meta name="theme-color" content="#2c3e50">
+
+    <style>
+        /* 
+         * CSS RESET & BASE STYLES 
+         */
+        :root {
+            --primary: #f1c40f;
+            --accent: #e74c3c;
+            --bg: #2c3e50;
+            --text: #ecf0f1;
+            --overlay: rgba(0, 0, 0, 0.85);
+            --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            touch-action: none; /* Prevents browser zooming/scrolling on gestures */
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg);
+            font-family: var(--font);
+            overflow: hidden;
+            color: var(--text);
+        }
+
+        /* CANVAS & CONTAINER */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        /* UI OVERLAYS */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.3s ease;
+            z-index: 10;
+        }
+
+        .hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            z-index: -1;
+        }
+
+        /* HUD */
+        #hud {
+            justify-content: flex-start;
+            padding: 20px;
+            flex-direction: row;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .hud-text {
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-shadow: 1px 1px 0 #000;
+        }
+
+        #pause-btn {
+            pointer-events: auto;
+            background: rgba(255,255,255,0.2);
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            font-size: 20px;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        /* SCREENS */
+        .screen {
+            background: var(--overlay);
+            pointer-events: auto;
+            text-align: center;
+            padding: 2rem;
+            border-radius: 12px;
+            max-width: 90%;
+            width: 400px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        h1 { margin: 0 0 10px 0; color: var(--primary); font-size: 2.5rem; text-transform: uppercase; letter-spacing: 2px; }
+        h2 { margin: 0 0 20px 0; color: var(--accent); }
+        p { margin-bottom: 20px; line-height: 1.5; }
+
+        /* BUTTONS */
+        button {
+            background: var(--primary);
+            color: #2c3e50;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            margin: 5px;
+            transition: transform 0.1s;
+            font-family: inherit;
+            box-shadow: 0 4px 0 #c0392b;
+        }
+
+        button:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        button.secondary {
+            background: #95a5a6;
+            box-shadow: 0 4px 0 #7f8c8d;
+        }
+
+        /* SETTINGS FORM */
+        .settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            text-align: left;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+        
+        select, input[type="checkbox"] {
+            pointer-events: auto;
+        }
+
+        /* TUTORIAL OVERLAY */
+        #tutorial-overlay {
+            background: rgba(0,0,0,0.6);
+            justify-content: flex-end;
+            padding-bottom: 20%;
+        }
+        
+        .tutorial-hand {
+            font-size: 3rem;
+            animation: bounce 1.5s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-20px); }
+        }
+
+        /* SHAKE EFFECT */
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="ui-layer hidden">
+        <div>
+            <div id="hud-score" class="hud-text">00000</div>
+            <div id="hud-dist" class="hud-text" style="font-size: 0.8em; opacity: 0.8">0m</div>
+        </div>
+        <div id="pause-btn">||</div>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div id="menu-screen" class="ui-layer">
+        <div class="screen">
+            <h1 id="title-txt">RUNNER</h1>
+            <p id="high-score-txt">High Score: 0</p>
+            <button id="start-btn">PLAY</button>
+            <button id="settings-btn" class="secondary">SETTINGS</button>
+        </div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div id="gameover-screen" class="ui-layer hidden">
+        <div class="screen">
+            <h2 id="go-title">GAME OVER</h2>
+            <h1 id="final-score">0</h1>
+            <button id="restart-btn">TRY AGAIN</button>
+            <button id="home-btn" class="secondary">MENU</button>
+        </div>
+    </div>
+
+    <!-- PAUSE MENU -->
+    <div id="pause-screen" class="ui-layer hidden">
+        <div class="screen">
+            <h2 id="pause-title">PAUSED</h2>
+            <button id="resume-btn">RESUME</button>
+            <button id="quit-btn" class="secondary">QUIT</button>
+        </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div id="settings-screen" class="ui-layer hidden">
+        <div class="screen">
+            <h2 id="settings-title">SETTINGS</h2>
+            <div class="settings-grid">
+                <label for="lang-select" id="lbl-lang">Language</label>
+                <select id="lang-select">
+                    <option value="en">English</option>
+                    <option value="bn">বাংলা</option>
+                </select>
+
+                <label for="mute-chk" id="lbl-sound">Sound</label>
+                <input type="checkbox" id="mute-chk" checked>
+
+                <label for="motion-chk" id="lbl-motion">Reduced Motion</label>
+                <input type="checkbox" id="motion-chk">
+            </div>
+            <button id="settings-back" class="secondary">BACK</button>
+        </div>
+    </div>
+
+    <!-- TUTORIAL -->
+    <div id="tutorial-overlay" class="ui-layer hidden">
+        <div style="text-align: center;">
+            <div class="tutorial-hand">👆</div>
+            <p id="tut-txt" style="font-weight: bold; font-size: 1.2rem;">Tap to Jump<br>Swipe Down to Slide</p>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ------------------------------------------------------------------
+ * INFINITE RUNNER - FIXED INPUT VERSION
+ * ------------------------------------------------------------------
+ */
+
+// --- 1. GLOBALS & CONFIG ---
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+let width, height, scale;
+
+const STATE = { MENU: 0, TUTORIAL: 1, PLAYING: 2, PAUSED: 3, GAMEOVER: 4 };
+let gameState = STATE.MENU;
+
+// Physics
+const GRAVITY = 1800; 
+const JUMP_FORCE = -800;
+const SPEED_START = 400;
+const SPEED_MAX = 1200;
+
+// State
+let lastTime = 0;
+let gameSpeed = SPEED_START;
+let score = 0;
+let distance = 0;
+let highScore = parseInt(localStorage.getItem('runner_highscore_v1') || '0');
+let isMuted = false;
+let reduceMotion = false;
+let currentLang = 'en';
+
+// Pools
+const obstacles = [];
+const coins = [];
+const particles = [];
+let spawnTimer = 0;
+
+// Locale
+const LOCALE = {
+    en: {
+        TITLE: "RUNNER",
+        HIGH_SCORE: "High Score: ",
+        PLAY: "PLAY",
+        SETTINGS: "SETTINGS",
+        GAME_OVER: "GAME OVER",
+        TRY_AGAIN: "TRY AGAIN",
+        MENU: "MENU",
+        PAUSED: "PAUSED",
+        RESUME: "RESUME",
+        QUIT: "QUIT",
+        LANG: "Language",
+        SOUND: "Sound",
+        MOTION: "Reduced Motion",
+        BACK: "BACK",
+        TUTORIAL: "Tap to Jump / Swipe Down to Slide"
+    },
+    bn: {
+        TITLE: "রানার",
+        HIGH_SCORE: "সর্বোচ্চ স্কোর: ",
+        PLAY: "খেলুন",
+        SETTINGS: "সেটিংস",
+        GAME_OVER: "খেলা শেষ",
+        TRY_AGAIN: "আবার চেষ্টা করুন",
+        MENU: "মেনু",
+        PAUSED: "বিরতি",
+        RESUME: "চালিয়ে যান",
+        QUIT: "বন্ধ করুন",
+        LANG: "ভাষা",
+        SOUND: "শব্দ",
+        MOTION: "গতি কমান",
+        BACK: "ফেরত",
+        TUTORIAL: "লাফাতে ট্যাপ করুন / স্লাইড করতে নিচে সোয়াইপ করুন"
+    }
+};
+
+// --- 2. AUDIO ---
+const AudioSys = {
+    ctx: null,
+    init: function() {
+        window.AudioContext = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioContext();
+    },
+    playTone: function(freq, type, duration, vol = 0.1) {
+        if (isMuted || !this.ctx) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    },
+    jump: function() { this.playTone(400, 'square', 0.1); },
+    coin: function() { this.playTone(1200, 'sine', 0.1, 0.05); this.playTone(1800, 'sine', 0.1, 0.05); },
+    crash: function() { this.playTone(100, 'sawtooth', 0.5, 0.2); },
+    ui: function() { this.playTone(600, 'triangle', 0.05, 0.05); }
+};
+
+// --- 3. INPUT SYSTEM (FIXED) ---
+const Input = {
+    jump: false,
+    slide: false,
+    jumpPressed: false, 
+    
+    init: function() {
+        // Keyboard
+        window.addEventListener('keydown', e => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                this.jump = true;
+                if (!e.repeat) this.jumpPressed = true;
+            }
+            if (e.code === 'ArrowDown') this.slide = true;
+            if (e.code === 'Escape' && gameState === STATE.PLAYING) togglePause();
+        });
+        window.addEventListener('keyup', e => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') this.jump = false;
+            if (e.code === 'ArrowDown') this.slide = false;
+        });
+
+        // Mouse (Desktop Click)
+        canvas.addEventListener('mousedown', e => {
+            if (gameState === STATE.PLAYING) {
+                this.jump = true;
+                this.jumpPressed = true;
+            } else if (gameState === STATE.TUTORIAL) {
+                // Clicking in tutorial starts game
+                startGame();
+            }
+        });
+
+        canvas.addEventListener('mouseup', e => {
+            this.jump = false;
+        });
+
+        // Touch (Mobile)
+        let touchStartY = 0;
+        canvas.addEventListener('touchstart', e => {
+            touchStartY = e.touches[0].clientY;
+            // Unlock audio context on first touch
+            if(AudioSys.ctx && AudioSys.ctx.state === 'suspended') AudioSys.ctx.resume();
+        }, {passive: false});
+
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault(); // Prevent scroll
+        }, {passive: false});
+
+        canvas.addEventListener('touchend', e => {
+            const touchEndY = e.changedTouches[0].clientY;
+            const diff = touchEndY - touchStartY;
+            
+            if (Math.abs(diff) < 30) {
+                // Tap -> Jump
+                if (gameState === STATE.PLAYING) {
+                    this.jump = true; 
+                    this.jumpPressed = true;
+                    // Reset jump flag after frame to simulate tap
+                    setTimeout(() => this.jump = false, 150);
+                } else if (gameState === STATE.TUTORIAL) {
+                    startGame();
+                }
+            } else if (diff > 30) {
+                // Swipe Down -> Slide
+                this.slide = true;
+                setTimeout(() => this.slide = false, 600);
+            }
+        });
+    },
+    reset: function() {
+        this.jump = false;
+        this.slide = false;
+        this.jumpPressed = false;
+    }
+};
+
+// --- 4. GAME LOGIC & ENTITIES ---
+const rand = (min, max) => Math.random() * (max - min) + min;
+
+const player = {
+    x: 100, y: 0, w: 40, h: 60, vy: 0, grounded: false, color: '#e74c3c', animTimer: 0,
+    reset: function() {
+        this.y = height - 100;
+        this.vy = 0;
+        this.h = 60;
+        this.grounded = true;
+        this.animTimer = 0;
+    },
+    update: function(dt) {
+        // Slide
+        if (Input.slide && this.grounded) {
+            this.h = 30; 
+        } else {
+            this.h = 60; 
+        }
+
+        // Jump
+        if (Input.jumpPressed && this.grounded) {
+            this.vy = JUMP_FORCE;
+            this.grounded = false;
+            AudioSys.jump();
+            createParticles(this.x + this.w/2, this.y + this.h, 10, '#fff');
+            Input.jumpPressed = false; // Consume Input
+        }
+
+        // Gravity
+        this.vy += GRAVITY * dt;
+        this.y += this.vy * dt;
+
+        // Ground check
+        const floorY = height - 100 - this.h;
+        if (this.y >= floorY) {
+            this.y = floorY;
+            this.vy = 0;
+            this.grounded = true;
+        } else {
+            this.grounded = false;
+        }
+        
+        if(this.grounded) this.animTimer += dt * 15;
+    },
+    draw: function() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        if(this.grounded) ctx.fillRect(5, this.h + 5, this.w - 10, 5);
+
+        // Body
+        ctx.fillStyle = this.color;
+        let stretch = Math.abs(this.vy) * 0.02;
+        if (this.grounded) stretch = 0;
+        ctx.fillRect(0 + stretch, 0, this.w - stretch*2, this.h);
+        
+        // Eyes
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(this.w - 15, 10, 10, 10);
+
+        // Legs
+        if (this.grounded && !Input.slide) {
+            const legOffset = Math.sin(this.animTimer) * 10;
+            ctx.fillStyle = '#c0392b';
+            ctx.fillRect(5 + legOffset, this.h, 10, 10);
+            ctx.fillRect(25 - legOffset, this.h, 10, 10);
+        }
+        ctx.restore();
+    }
+};
+
+function spawnObstacle() {
+    const type = Math.random() > 0.7 ? 'AIR' : 'GROUND';
+    const obj = {
+        active: true,
+        type: type,
+        x: width + 50,
+        y: type === 'AIR' ? height - 190 : height - 140,
+        w: 40, h: 40,
+        color: type === 'AIR' ? '#f39c12' : '#8e44ad'
+    };
+    const poolIdx = obstacles.findIndex(o => !o.active);
+    if (poolIdx >= 0) obstacles[poolIdx] = obj;
+    else obstacles.push(obj);
+
+    if (Math.random() > 0.5) spawnCoins(obj.x + 100, obj.y - (type === 'AIR' ? 0 : 100));
+}
+
+function spawnCoins(startX, startY) {
+    for(let i=0; i<3; i++) {
+        const c = { active: true, x: startX + (i * 50), y: startY, w: 20, h: 20, animOffset: i };
+        const pIdx = coins.findIndex(x => !x.active);
+        if(pIdx >= 0) coins[pIdx] = c;
+        else coins.push(c);
+    }
+}
+
+function updateEntities(dt) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+        spawnObstacle();
+        spawnTimer = rand(1.0, 2.0) * (SPEED_START / gameSpeed); 
+    }
+
+    obstacles.forEach(o => {
+        if (!o.active) return;
+        o.x -= gameSpeed * dt;
+        ctx.fillStyle = o.color;
+        if (o.type === 'GROUND') {
+            ctx.beginPath();
+            ctx.moveTo(o.x, o.y + o.h);
+            ctx.lineTo(o.x + o.w/2, o.y);
+            ctx.lineTo(o.x + o.w, o.y + o.h);
+            ctx.fill();
+        } else {
+            ctx.fillRect(o.x, o.y, o.w, o.h);
+        }
+
+        if (rectIntersect(player.x, player.y, player.w, player.h, o.x, o.y, o.w, o.h)) {
+            gameOver();
+        }
+        if (o.x < -100) o.active = false;
+    });
+
+    coins.forEach(c => {
+        if (!c.active) return;
+        c.x -= gameSpeed * dt;
+        const bob = Math.sin((Date.now()/200) + c.animOffset) * 5;
+        ctx.fillStyle = '#f1c40f';
+        ctx.beginPath();
+        ctx.arc(c.x + 10, c.y + 10 + bob, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#f39c12';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (rectIntersect(player.x, player.y, player.w, player.h, c.x, c.y + bob, c.w, c.h)) {
+            c.active = false;
+            score += 50;
+            AudioSys.coin();
+            createParticles(c.x, c.y, 5, '#f1c40f');
+            updateHUD();
+        }
+        if (c.x < -50) c.active = false;
+    });
+
+    particles.forEach(p => {
+        if (p.life <= 0) return;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt * 2;
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+        ctx.globalAlpha = 1.0;
+    });
+}
+
+function createParticles(x, y, count, color) {
+    for(let i=0; i<count; i++) {
+        const p = { life: 1.0, x: x, y: y, vx: rand(-100, 100), vy: rand(-100, 100), size: rand(2, 5), color: color };
+        const idx = particles.findIndex(pa => pa.life <= 0);
+        if(idx >= 0) particles[idx] = p;
+        else particles.push(p);
+    }
+}
+
+const bgLayers = [
+    { speed: 0.2, y: 50, size: 100, color: '#34495e', items: [] }, 
+    { speed: 0.6, y: 150, size: 40, color: '#95a5a6', items: [] } 
+];
+
+function initBackground() {
+    bgLayers.forEach(layer => {
+        layer.items = [];
+        for(let i=0; i<10; i++) layer.items.push({x: i * 200, w: rand(50,150)});
+    });
+}
+
+function drawBackground(dt) {
+    if (reduceMotion) {
+         ctx.fillStyle = '#2c3e50';
+         ctx.fillRect(0,0,width,height);
+    } else {
+        const grd = ctx.createLinearGradient(0, 0, 0, height);
+        grd.addColorStop(0, "#2c3e50");
+        grd.addColorStop(1, "#4ca1af");
+        ctx.fillStyle = grd;
+        ctx.fillRect(0, 0, width, height);
+
+        bgLayers.forEach(layer => {
+            ctx.fillStyle = layer.color;
+            layer.items.forEach(item => {
+                if (gameState === STATE.PLAYING) item.x -= gameSpeed * layer.speed * dt;
+                if (item.x + item.w < 0) item.x = width + rand(50, 200);
+                if (layer.speed < 0.5) {
+                    ctx.beginPath();
+                    ctx.moveTo(item.x, height - 100);
+                    ctx.lineTo(item.x + item.w/2, height - 100 - layer.size);
+                    ctx.lineTo(item.x + item.w, height - 100);
+                    ctx.fill();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(item.x, height - 100, layer.size, 0, Math.PI, true);
+                    ctx.fill();
+                }
+            });
+        });
+    }
+    ctx.fillStyle = '#27ae60';
+    ctx.fillRect(0, height - 100, width, 100);
+    ctx.fillStyle = '#2ecc71';
+    ctx.fillRect(0, height - 100, width, 10);
+}
+
+function rectIntersect(x1, y1, w1, h1, x2, y2, w2, h2) {
+    return x2 < x1 + w1 && x2 + w2 > x1 && y2 < y1 + h1 && y2 + h2 > y1;
+}
+
+// --- 5. GAME LOOP & CONTROL ---
+function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.1); 
+    lastTime = timestamp;
+
+    ctx.clearRect(0, 0, width, height);
+    drawBackground(dt);
+
+    if (gameState === STATE.PLAYING || gameState === STATE.TUTORIAL) {
+        if (gameState === STATE.PLAYING) {
+            gameSpeed = Math.min(SPEED_MAX, gameSpeed + (dt * 10));
+            score += dt * 10;
+            distance += dt * (gameSpeed / 100);
+            updateHUD();
+        }
+        player.update(dt);
+        player.draw();
+        updateEntities(dt);
+    } 
+    else {
+        player.draw();
+        obstacles.forEach(o => { if(o.active) { ctx.fillStyle = o.color; ctx.fillRect(o.x, o.y, o.w, o.h); }});
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+function initGame() {
+    resize();
+    Input.init();
+    AudioSys.init();
+    
+    document.getElementById('start-btn').onclick = startTutorial;
+    document.getElementById('restart-btn').onclick = startGame;
+    document.getElementById('pause-btn').onclick = togglePause;
+    document.getElementById('resume-btn').onclick = togglePause;
+    document.getElementById('home-btn').onclick = goHome;
+    document.getElementById('quit-btn').onclick = goHome;
+    
+    document.getElementById('settings-btn').onclick = () => showScreen('settings-screen');
+    document.getElementById('settings-back').onclick = () => showScreen('menu-screen');
+    
+    document.getElementById('lang-select').onchange = (e) => {
+        currentLang = e.target.value;
+        localize();
+    };
+    document.getElementById('mute-chk').onchange = (e) => isMuted = !e.target.checked;
+    document.getElementById('motion-chk').onchange = (e) => reduceMotion = e.target.checked;
+
+    localize();
+    requestAnimationFrame(gameLoop);
+    initBackground();
+}
+
+function startTutorial() {
+    AudioSys.ui();
+    resetLogic();
+    gameState = STATE.TUTORIAL;
+    showScreen('tutorial-overlay');
+}
+
+function startGame() {
+    AudioSys.ui();
+    if(gameState !== STATE.PLAYING) {
+        resetLogic();
+        gameState = STATE.PLAYING;
+        hideAllScreens();
+        document.getElementById('hud').classList.remove('hidden');
+    }
+}
+
+function resetLogic() {
+    score = 0; distance = 0; gameSpeed = SPEED_START;
+    obstacles.forEach(o => o.active = false);
+    coins.forEach(c => c.active = false);
+    particles.forEach(p => p.life = 0);
+    player.reset();
+    Input.reset();
+}
+
+function gameOver() {
+    AudioSys.crash();
+    if (navigator.vibrate) navigator.vibrate(200);
+    if(!reduceMotion) {
+        document.getElementById('game-container').classList.add('shake');
+        setTimeout(() => document.getElementById('game-container').classList.remove('shake'), 500);
+    }
+    gameState = STATE.GAMEOVER;
+    if (score > highScore) {
+        highScore = Math.floor(score);
+        localStorage.setItem('runner_highscore_v1', highScore);
+    }
+    document.getElementById('final-score').innerText = Math.floor(score);
+    showScreen('gameover-screen');
+}
+
+function togglePause() {
+    AudioSys.ui();
+    if (gameState === STATE.PLAYING) {
+        gameState = STATE.PAUSED;
+        showScreen('pause-screen');
+    } else if (gameState === STATE.PAUSED) {
+        gameState = STATE.PLAYING;
+        hideAllScreens();
+        document.getElementById('hud').classList.remove('hidden');
+    }
+}
+
+function goHome() {
+    AudioSys.ui();
+    gameState = STATE.MENU;
+    showScreen('menu-screen');
+    updateHUD(); 
+}
+
+// --- UI & UTILS ---
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    scale = window.devicePixelRatio || 1;
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    ctx.scale(scale, scale);
+}
+
+window.addEventListener('resize', resize);
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden && gameState === STATE.PLAYING) togglePause();
+});
+
+function showScreen(id) {
+    hideAllScreens();
+    document.getElementById(id).classList.remove('hidden');
+}
+
+function hideAllScreens() {
+    document.querySelectorAll('.ui-layer').forEach(el => el.classList.add('hidden'));
+}
+
+function updateHUD() {
+    document.getElementById('hud-score').innerText = Math.floor(score).toString().padStart(5, '0');
+    document.getElementById('hud-dist').innerText = Math.floor(distance) + "m";
+    document.getElementById('high-score-txt').innerText = LOCALE[currentLang].HIGH_SCORE + highScore;
+}
+
+function localize() {
+    const L = LOCALE[currentLang];
+    document.getElementById('title-txt').innerText = L.TITLE;
+    document.getElementById('start-btn').innerText = L.PLAY;
+    document.getElementById('settings-btn').innerText = L.SETTINGS;
+    document.getElementById('go-title').innerText = L.GAME_OVER;
+    document.getElementById('restart-btn').innerText = L.TRY_AGAIN;
+    document.getElementById('home-btn').innerText = L.MENU;
+    document.getElementById('pause-title').innerText = L.PAUSED;
+    document.getElementById('resume-btn').innerText = L.RESUME;
+    document.getElementById('quit-btn').innerText = L.QUIT;
+    document.getElementById('settings-title').innerText = L.SETTINGS;
+    document.getElementById('lbl-lang').innerText = L.LANG;
+    document.getElementById('lbl-sound').innerText = L.SOUND;
+    document.getElementById('lbl-motion').innerText = L.MOTION;
+    document.getElementById('settings-back').innerText = L.BACK;
+    document.getElementById('tut-txt').innerHTML = L.TUTORIAL.replace('/', '<br>');
+    updateHUD();
+}
+
+window.onload = initGame;
+</script>
+<!-- Generated for Endless Runner — single-file app. -->
+</body>
+</html>
